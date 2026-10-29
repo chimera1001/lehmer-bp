@@ -1,0 +1,7 @@
+# compared by ctest (tests/run_example.cmake): the status, optimum, bounds and xcheck lines; the closure line is informational
+# (the search slices have wall-clock budgets, so on a slow machine or under a sanitizer another tool may close the instance)
+status    optimal
+optimum   35 bins
+bounds    LB 35, UB 35 (L1 34, L2 34)
+# closure   root: the certified bound of the root column generation meets the incumbent (Definition 1 (i)-(ii))
+xcheck    pass: packing of 35 bins verified; lower bound: certified by the solver's column generation (not contained in the certificate)

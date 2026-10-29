@@ -1,0 +1,8 @@
+build/
+build-*/
+instances/
+runs/
+paper/tables.md
+paper/figure1.pdf
+__pycache__/
+*.pyc

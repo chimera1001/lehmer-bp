@@ -1,0 +1,32 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "Entropic Column Generation and Lehmer Branch-and-Price for Bin Packing Problem"
+type: software
+version: 1.0.0
+authors:
+  - family-names: Ataei
+    given-names: Masoud
+    affiliation: "Department of Mathematical and Computational Sciences, University of Toronto"
+    email: masoud.ataei@utoronto.ca
+repository-code: "https://github.com/chimera1001/lehmer-bp"
+license: MIT
+keywords:
+  - bin packing
+  - cutting stock
+  - branch-and-price
+  - column generation
+  - Lehmer transform
+identifiers:
+  - type: other
+    value: "arXiv:XXXX.XXXXX"
+    description: "The paper (arXiv identifier to be filled in)"
+preferred-citation:
+  type: article
+  title: "Entropic Column Generation and Lehmer Branch-and-Price for Bin Packing Problem"
+  authors:
+    - family-names: Ataei
+      given-names: Masoud
+      affiliation: "University of Toronto"
+  identifiers:
+    - type: other
+      value: "arXiv:XXXX.XXXXX"

@@ -1,0 +1,7 @@
+# compared by ctest (tests/run_example.cmake): the status, optimum, bounds and xcheck lines; the closure line is informational
+# (the search slices have wall-clock budgets, so on a slow machine or under a sanitizer another tool may close the instance)
+status    optimal
+optimum   20 bins
+bounds    LB 20, UB 20 (L1 20, L2 20)
+# closure   root: reduction certificate, the reductions and the search decide the perfect packing (Definition 1 (iv))
+xcheck    pass: packing of 20 bins verified; lower bound: L1, verified here
