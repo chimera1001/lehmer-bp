@@ -30,7 +30,7 @@
 #include "lbp/Threads.h"
 
 #ifndef LBP_VERSION
-#define LBP_VERSION "1.0.0"
+#define LBP_VERSION "1.0.1"
 #endif
 
 namespace {
@@ -147,7 +147,9 @@ const char *const kT21Cols[] = {
     "bd_runner_up", "bd_step_bins", "bd_evals", "bd_nodes", "bd_rollouts", "bd_rollout_evals", "bd_finishes", "bd_cache_hits", "bd_resid",
     "bd_xs_nodes", "bd_base_bins", "bd_exempt_max", "bd_false_zeros", "bd_false_ones", "bd_exact_dps", "bd_rules_x1", "bd_rules_x2", "bd_rules_u",
     "bd_exempts", "bd_rejects", "bd_root_cands", "bd_root_scored", "bd_root_best", "bd_root_second", "bd_t_children_s", "bd_t_score_s",
-    "bd_t_rollout_s", "bd_t_finish_s"};
+    "bd_t_rollout_s", "bd_t_finish_s",
+    // the centre / sign fix switch, bound evaluations at a wrong-signed dual vector, closures resting on one
+    "centre_fix", "sign_bad_evals", "closures_wrongsign"};
 const char *const kThKeys[] = {"t61", "c62", "t64", "t64a", "l52p", "p67v", "p69", "d610", "f610", "p97", "l99", "l98e", "l81", "t82", "t83",
                                "c84", "t86", "t88", "l810", "c102", "c102p", "s111", "cert", "l106", "p107"};
 std::string t21Header() {

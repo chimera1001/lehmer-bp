@@ -52,18 +52,18 @@ Source: paper/aiani.csv (LBP engine = preset engine, LBP = preset default); NF-F
 
 | class | group | NF-F solved | NF-F time | dSS solved | dSS time | LBP engine solved | LBP engine time | LBP solved | LBP time |
 |---|---|---|---|---|---|---|---|---|---|
-| ANI | 201 | 50 | 3.00 | 50 | 0.40 | 50 | 1.64 | 50 | 0.00 |
-|  | 402 | 50 | 24.90 | 50 | 2.20 | 50 | 3.43 | 50 | 0.01 |
-|  | 600 | 50 | 140.70 | 50 | 11.80 | 46 | 68.30 | 50 | 0.04 |
-|  | 801 | 49 | 393.20 | 50 | 57.00 | 48 | 57.14 | 50 | 0.07 |
-|  | 1002 | 43 | 1302.50 | 47 | 374.00 | 38 | 236.71 | 50 | 0.16 |
-|  | all | 242 | 372.90 | 247 | 89.10 | 232 | 73.44 | 250 | 0.06 |
-| AI | 201 | 50 | 2.00 | 50 | 0.40 | 50 | 1.10 | 50 | 0.17 |
-|  | 402 | 50 | 25.20 | 50 | 5.00 | 46 | 65.74 | 50 | 0.15 |
-|  | 600 | 49 | 192.40 | 50 | 57.10 | 35 | 186.32 | 50 | 0.31 |
-|  | 801 | 46 | 566.50 | 48 | 223.70 | 38 | 162.25 | 50 | 0.30 |
-|  | 1002 | 36 | 1577.10 | 42 | 794.90 | 33 | 252.80 | 50 | 0.44 |
-|  | all | 231 | 472.60 | 240 | 216.20 | 202 | 133.64 | 250 | 0.27 |
+| ANI | 201 | 50 | 3.00 | 50 | 0.40 | 50 | 1.58 | 50 | 0.00 |
+|  | 402 | 50 | 24.90 | 50 | 2.20 | 50 | 3.30 | 50 | 0.01 |
+|  | 600 | 50 | 140.70 | 50 | 11.80 | 46 | 63.49 | 50 | 0.04 |
+|  | 801 | 49 | 393.20 | 50 | 57.00 | 48 | 55.57 | 50 | 0.07 |
+|  | 1002 | 43 | 1302.50 | 47 | 374.00 | 37 | 249.62 | 50 | 0.16 |
+|  | all | 242 | 372.90 | 247 | 89.10 | 231 | 74.71 | 250 | 0.06 |
+| AI | 201 | 50 | 2.00 | 50 | 0.40 | 50 | 0.68 | 50 | 0.17 |
+|  | 402 | 50 | 25.20 | 50 | 5.00 | 44 | 76.47 | 50 | 0.15 |
+|  | 600 | 49 | 192.40 | 50 | 57.10 | 35 | 192.43 | 50 | 0.31 |
+|  | 801 | 46 | 566.50 | 48 | 223.70 | 38 | 162.33 | 50 | 0.30 |
+|  | 1002 | 36 | 1577.10 | 42 | 794.90 | 32 | 258.43 | 50 | 0.44 |
+|  | all | 231 | 472.60 | 240 | 216.20 | 199 | 138.07 | 250 | 0.27 |
 
 ## Table 6. Profile of LBP on the AI and ANI groups
 
@@ -89,8 +89,8 @@ Source: paper/aiani.csv (upper part), paper/tools_alone.csv (lower part: cumulat
 
 | configuration | AI | ANI | total | mean s |
 |---|---|---|---|---|
-| branch-and-price engine | 202 | 232 | 434 | 103.54 |
-| + reductions and search | 213 | 250 | 463 | 51.96 |
+| branch-and-price engine | 199 | 231 | 430 | 106.39 |
+| + reductions and search | 211 | 250 | 461 | 53.32 |
 | + backdoor peeling, tools first (LBP) | 250 | 250 | 500 | 0.17 |
 | reductions, exact cover of the residual | 126 | 250 | 376 |  |
 | + search, fewest-completion branching | 167 | 250 | 417 |  |
@@ -121,18 +121,18 @@ Source: paper/ablation_tree.csv (60 AI/ANI instances, 6 per group; ratio of the 
 
 | tree arm | AI | ANI | all | time ratio |
 |---|---|---|---|---|
-| engine default | 25 | 28 | 53 | 1.00 |
-| no cuts | 26 | 22 | 48 | 1.02 |
-| cuts at the root only | 25 | 27 | 52 | 0.99 |
-| subset-row triples only | 25 | 25 | 50 | 1.08 |
-| convergence at every node | 27 | 21 | 48 | 1.00 |
-| target stop | 27 | 21 | 48 | 1.01 |
-| no tightened tolerances | 25 | 24 | 49 | 0.94 |
-| no dives | 23 | 28 | 51 | 1.07 |
-| column branching first | 27 | 16 | 43 | 0.98 |
-| window pricer | 24 | 19 | 43 | 1.21 |
-| graph pricer | 24 | 20 | 44 | 1.22 |
-| two threads | 27 | 28 | 55 | 0.92 |
+| engine default | 27 | 29 | 56 | 1.00 |
+| no cuts | 26 | 23 | 49 | 0.96 |
+| cuts at the root only | 25 | 27 | 52 | 1.06 |
+| subset-row triples only | 26 | 27 | 53 | 1.09 |
+| convergence at every node | 26 | 22 | 48 | 1.04 |
+| target stop | 27 | 22 | 49 | 1.01 |
+| no tightened tolerances | 26 | 25 | 51 | 1.02 |
+| no dives | 24 | 28 | 52 | 1.05 |
+| column branching first | 26 | 17 | 43 | 1.05 |
+| window pricer | 25 | 19 | 44 | 1.25 |
+| graph pricer | 25 | 21 | 46 | 1.29 |
+| two threads | 27 | 28 | 55 | 0.88 |
 
 ## Figure 1 (data). Fraction of the AI and ANI instances solved within t seconds
 
@@ -140,9 +140,9 @@ Source: paper/aiani.csv; the curves of the figure are these step functions
 
 | configuration | class | t = 0.001 | t = 0.01 | t = 0.1 | t = 1 | t = 10 | t = 100 | t = 600 |
 |---|---|---|---|---|---|---|---|---|
-| branch-and-price engine | AI | 0.004 | 0.004 | 0.004 | 0.168 | 0.476 | 0.776 | 0.808 |
-| branch-and-price engine | ANI | 0.000 | 0.000 | 0.000 | 0.160 | 0.488 | 0.852 | 0.928 |
-| + reductions and search, after the portfolio | AI | 0.004 | 0.004 | 0.128 | 0.316 | 0.644 | 0.840 | 0.852 |
+| branch-and-price engine | AI | 0.004 | 0.004 | 0.004 | 0.172 | 0.484 | 0.776 | 0.796 |
+| branch-and-price engine | ANI | 0.000 | 0.000 | 0.000 | 0.164 | 0.492 | 0.864 | 0.924 |
+| + reductions and search, after the portfolio | AI | 0.004 | 0.004 | 0.128 | 0.316 | 0.644 | 0.840 | 0.844 |
 | + reductions and search, after the portfolio | ANI | 0.000 | 0.000 | 0.200 | 0.400 | 0.800 | 1.000 | 1.000 |
 | + backdoor peeling, tools first (LBP) | AI | 0.000 | 0.072 | 0.528 | 0.960 | 1.000 | 1.000 | 1.000 |
 | + backdoor peeling, tools first (LBP) | ANI | 0.000 | 0.200 | 0.800 | 1.000 | 1.000 | 1.000 | 1.000 |

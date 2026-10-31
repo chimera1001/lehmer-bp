@@ -32,7 +32,7 @@
 #include "lbp/XCheck.h"
 
 #ifndef LBP_VERSION
-#define LBP_VERSION "1.0.0"
+#define LBP_VERSION "1.0.1"
 #endif
 
 namespace {

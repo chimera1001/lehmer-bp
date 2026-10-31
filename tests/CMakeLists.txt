@@ -89,6 +89,8 @@ lbp_test(test_graph)
 lbp_test(test_engine)       # k-best pricing, the perfect-packing re-cover, cut separation, the switches in the solver
 lbp_test(test_reductions)   # the exchange reductions and the search against brute force, the independent checker, the solver
 lbp_test(test_backdoor)     # backdoor peeling: the conditional-exchange lemma against brute force, the reference decisions, the solver
+lbp_test(test_certification)   # v1.0.1: child centres by row identity, bounds only at sign-correct multipliers (minimal example, brute
+                               # force), graph-IP verdicts confirmed by gcheck, the tools' closures gated by the independent checker
 
 add_test(NAME lehmer COMMAND test_lehmer)
 add_test(NAME heuristics COMMAND test_heuristics)
@@ -111,6 +113,10 @@ endforeach()
 foreach(part rules generator xonly deep negcount reducedpost slices)
   add_test(NAME reductions.${part} COMMAND ${CMAKE_COMMAND} -E env TEST23_ONLY=${part} $<TARGET_FILE:test_reductions> ${LBP_TEST_SCALE_REDUCTIONS})
   list(APPEND LBP_SOLVER_TESTS reductions.${part})
+endforeach()
+foreach(part centre minimal random gip xgate)
+  add_test(NAME certification.${part} COMMAND ${CMAKE_COMMAND} -E env TEST28_ONLY=${part} $<TARGET_FILE:test_certification>)
+  list(APPEND LBP_SOLVER_TESTS certification.${part})
 endforeach()
 # the solver part asserts that every path of the solver was exercised: the full number of runs
 add_test(NAME reductions.solve COMMAND ${CMAKE_COMMAND} -E env TEST23_ONLY=solve $<TARGET_FILE:test_reductions> 1)

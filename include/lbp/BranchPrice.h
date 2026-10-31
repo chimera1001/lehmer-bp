@@ -103,6 +103,11 @@ struct BpOptions {
   double proof_gate = 3e6;
   double zg_ip_time = 20;               // thread mode: the forked graph IP's limit (slices: the slice's time)
   bool mip = true;                      // off: no HiGHS MIP anywhere (the cross-check of mip closures)
+  // (gip_check = on, default): no status of HiGHS is a proof (Definition 1): a graph IP's "infeasible" verdict closes only
+  // when the engine's certified search on the same graph (gcheck, GCheck.h) confirms it within the IP's time budget (certificate
+  // gcheck); its feasible cover becomes an incumbent; otherwise no closure. Every other closure whose certificate would be "mip"
+  // (the fixing rounds' IP, the root graph finish, the node finishes) is not taken. off: the released behaviour (certificate mip)
+  bool gip_check = true;
   long gf_ip_max = 20000;               // no IP above this many arcs
   double gf_mem_gb = 8;                 // kernel memory cap per call
   long gf_presolve_max = 20000;         // HiGHS presolve on the arc-flow IP up to this many arcs (GraphFinish.h)
@@ -356,6 +361,13 @@ struct BpOptions {
   bool xsearch_diag = false;     // E1d: the first-descent diagnostics (bp.csv xd_* columns)
   std::string xred_log;
   bool xred_only = false;
+  // (xcheck_gate = on, default): the perfect-packing tools' certificate (the xred log: reductions, the search tree, the decision)
+  // must pass the independent checker (XCheck.h) for the run to report optimal: xsearch's memo identifies failed residuals by hashes only,
+  // and only xcheck compares them in full (Definition 1(iv): the chain re-verified by independent code); a failure leaves the run
+  // uncertified (status xcheck-fail, LB without the tools). off: the released behaviour (XCHECK FAIL is printed, the status stays).
+  // test_xcheck_corrupt (tests): one bogus line is appended to the text the in-run check reads, so that it fails
+  bool xcheck_gate = true;
+  bool test_xcheck_corrupt = false;
   bool xred_inner = false;   // internal: the solve of a reduced instance (no root presolve of its own)
   std::shared_ptr<XredSink> xred_sink;   // internal: the log the reduced instance's node blocks go to
   // bd = on: backdoor peeling at a σ = 0 root on the presolve's
@@ -655,5 +667,11 @@ CoverIpResult coverIp(const Instance &, const std::vector<std::vector<int32_t>> 
 
 // a packing (bins as dense count vectors) covers d and every bin fits
 bool validSolution(const Instance &, const std::vector<std::vector<int32_t>> &bins);
+
+// a node's Wentges centre over [items | rows | cuts] from its parent's final duals pd over [items | parentRows | parentCuts]
+// by row identity (0 for the node's new rows and cuts)
+std::vector<double> childCentre(size_t n, const std::vector<double> &pd, const std::vector<cg::PairRow> &parentRows,
+                                const std::vector<cg::SrRow> &parentCuts, const std::vector<cg::PairRow> &rows,
+                                const std::vector<cg::SrRow> &cuts);
 
 }  // namespace lbp::bp

@@ -268,6 +268,12 @@ struct CgOptions {
   // a converged RMP with artificials is infeasible only by a Farkas certificate
   // (phase-I ray rounded to 2^52, exact pricing pass); otherwise its improving Farkas column is added (up to farkas_rounds)
   bool farkas = true;
+  // centre_fix = on (default): every dual vector at which a bound is evaluated (the RMP duals, the blended Wentges point,
+  // the centre) is clipped to its row signs (items >= 0 on >= rows, free on the root's equality rows; pair / count rows: 'L' <= 0, 'G' >= 0;
+  // cuts <= 0; the arc row >= 0) and a bound evaluated at a vector with a wrong-signed multiplier is counted (CgResult::sign_bad) and never
+  // used; the child's centre is built by row identity (BranchPrice). off: the released behaviour (the counter still counts; Part C)
+  bool centre_fix = true;
+  std::atomic<long long> *sign_bad_total = nullptr;   // the solve's count of such evaluations over every CG (set by BranchPrice)
   bool lp_deadline = false;                  // every LP solve gets the remaining CG time (a stopped solve = timeout)
   // noise test hooks: stop every CG as "converged" from iteration test_stop_iter on (0 off); one more artificial
   // column on the first demanded row with cost -1 and upper bound test_art_noise (0 off), so the final RMP keeps it
@@ -404,6 +410,10 @@ struct CgResult {
   int split_maxK = 0;
   double split_sumK = 0, split_t = 0, split_t_dp = 0, split_t_enum = 0;
   bool lb_capped = false;
+  // bound evaluations at a dual vector with a wrong-signed multiplier (expected 0 with centre_fix = on: such a bound is
+  // discarded; off: used, as released), and whether the final LB_Lagr (R.farley) came from one (off only)
+  long sign_bad = 0;
+  bool lb_wrongsign = false;
   // exact passes after capped calls (calls, K-DP / B&B, stopped at the deadline, time); the final LB_Lagr set by one of them
   long long split_fb_calls = 0, split_fb_kdp = 0, split_fb_bb = 0, split_fb_timeout = 0;
   double split_fb_t = 0;
@@ -437,6 +447,10 @@ struct CgResult {
   double z_at_T = std::numeric_limits<double>::quiet_NaN(), lb_at_T = std::numeric_limits<double>::quiet_NaN();
   // final LP for the children's warm start
   std::vector<int> lpCols;
+  // the rows behind `duals` = [items n | lpRows pair / count rows | lpCuts cut rows | arc row]: the children's centres are
+  // built by row identity from them
+  std::vector<PairRow> lpRows;
+  std::vector<SrRow> lpCuts;
   std::vector<ExchangeDef> lpExch;
   std::vector<int> basisCols, basisRows;
   // final Wentges α; best Farley and best Lagrangian bounds separately; the first iteration with z_RMP - LB_Lagr < 1e-2,

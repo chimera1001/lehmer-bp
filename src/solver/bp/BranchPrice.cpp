@@ -59,7 +59,9 @@ struct Warm {
   std::vector<int> cols;
   std::vector<cg::ExchangeDef> exch;
   std::vector<int> bc, br;
-  std::vector<double> duals;   // [items | parent's pair rows]
+  std::vector<double> duals;   // [items | parent's pair rows | parent's cut rows]
+  std::vector<cg::PairRow> rows;   // the rows behind duals (CgResult:lpRows / lpCuts)
+  std::vector<cg::SrRow> cuts;
 };
 
 // the compact form of a parent's final LP kept by its queued children: the basic sets and the
@@ -67,6 +69,8 @@ struct Warm {
 // lowest reduced cost at these duals, up to the parent's LP size, the basic ones first)
 struct WarmC {
   std::vector<float> duals;                     // [items | parent's rows]
+  std::vector<cg::PairRow> rows;                // the rows behind duals (Warm:rows / cuts)
+  std::vector<cg::SrRow> cuts;
   std::vector<int> basicPool, basicExch, basicSlack, basicArt, basicRows;
   int lpSize = 0, mParent = 0;
   bool basis = false;
@@ -76,6 +80,7 @@ struct Node {
   long id = 0;
   int depth = 0;
   int64_t lb = 0;
+  bool lbWrong = false;   // lb came from a bound at a wrong-signed dual vector (centre_fix = off)
   std::vector<std::pair<int, int32_t>> fixed;   // (pool index, copies)
   std::vector<PairRow> pairs;                   // rhs on the totals (fixed copies included)
   std::vector<std::pair<int, double>> bounds;   // (pool index, ub on the total lambda_a)
@@ -263,7 +268,11 @@ struct Solver {
   std::mutex altMu;                        // the proof side's published graph / LP over G
 
 
-  Solver(const Instance &i, const BpOptions &op) : in(i), o(op), oIn(op), n(i.n()), pool(i) {}
+  Solver(const Instance &i, const BpOptions &op) : in(i), o(op), oIn(op), n(i.n()), pool(i) {
+    if (!o.cg.sign_bad_total) o.cg.sign_bad_total = &signBad;   // (the solve of a reduced instance counts into the outer one)
+  }
+  std::atomic<long long> signBad{0};   // bound evaluations at a wrong-signed dual vector (every CG of this solve)
+  std::atomic<long> closuresWrong{0};  // closures resting on such a bound (centre_fix = off only)
 
   double elapsed() const { return nowSec() - t0; }
   double remaining() const { return o.time_limit > 0 ? o.time_limit - elapsed() : 1e30; }
@@ -1105,6 +1114,23 @@ struct Solver {
     return G;
   }
 
+  // (gip_check): a graph IP's "infeasible" verdict re-decided by the engine's certified search on the same graph: gc-infeasible
+  // (closes, certificate gcheck), gc-feasible (its cover in bins: the IP's verdict was wrong), gc-limit (no closure)
+  void confirmGip(GfResult &G, std::shared_ptr<const cg::KeptGraph> H, const std::vector<int64_t> &rhs, const std::vector<int64_t> &cap, int64_t T,
+                  double timeLimit) {
+    if (!o.gip_check || G.verdict != "infeasible") return;
+    GCheckResult C = gcheck(in, H, rhs, cap, T, std::max(0.05, std::min(timeLimit, remaining())), o.cg);
+    G.verdict = C.verdict == "infeasible" ? "gc-infeasible" : C.verdict == "feasible" ? "gc-feasible" : "gc-limit";
+    if (!C.bins.empty()) G.bins = C.bins;
+    G.t_ip += C.t;
+    std::lock_guard<std::mutex> lk(statMu);
+    ++R.gcheck_calls;
+    R.t_gcheck += C.t;
+    ++(C.verdict == "infeasible" ? R.gcheck_infeasible : C.verdict == "feasible" ? R.gcheck_feasible : R.gcheck_limit);
+  }
+  // a closure resting on a HiGHS status is not taken with gip_check on
+  bool mipClosureOff(const char *cert) const { return o.gip_check && !std::strcmp(cert, "mip"); }
+
   // a node that can be neither closed with a certificate nor branched on stays open: its bound joins the open
   // bounds (the final LB) and the instance cannot be declared optimal unless the incumbent meets that bound
   void unresolved(const Node &nd, const cg::CgResult *cr, int64_t lb, const char *why) {
@@ -1135,6 +1161,8 @@ struct Solver {
   std::shared_ptr<const WarmC> compactOf(const Warm &W) const {
     auto C = std::make_shared<WarmC>();
     C->duals.assign(W.duals.begin(), W.duals.end());
+    C->rows = W.rows;
+    C->cuts = W.cuts;
     C->lpSize = static_cast<int>(W.cols.size());
     const size_t ne = W.exch.size(), nc = W.cols.size();
     if (W.bc.size() >= n + ne + nc && W.br.size() >= n) {
@@ -1798,7 +1826,7 @@ struct Solver {
         for (size_t i = 0; i < n; ++i) r[i] -= b[i];
       if (tryIncumbent(trim(G.bins, r), "graph-root")) ++R.gf_improvements;
     }
-    return G.verdict == "infeasible" || G.verdict == "empty" || G.verdict == "coverage" || (ub.load() > 0 && lb0 >= ub.load());
+    return (G.verdict == "infeasible" && !o.gip_check) || G.verdict == "empty" || G.verdict == "coverage" || (ub.load() > 0 && lb0 >= ub.load());
   }
 
   // ------------------------------------------------------------ the root alternation
@@ -1880,7 +1908,7 @@ struct Solver {
           for (size_t i = 0; i < n; ++i) r[i] -= b[i];
         if (tryIncumbent(trim(X.bins, r), "graph-ip")) { ++R.gf_improvements; ++R.fix_ip_packing; }
       }
-      if (X.closed && X.closed_by != "ip-optimal") {   // no improving solution over the kept graph
+      if (X.closed && X.closed_by != "ip-optimal" && !(o.gip_check && X.closed_by == "ip-infeasible")) {   // no improving solution over the kept graph
         A.closed = true;
         R.root_closed_by = X.closed_by == "coverage" ? "graph-coverage" : "graph-ip";
         R.root_cert = X.closed_by == "ip-infeasible" ? "mip" : "integer";
@@ -1902,6 +1930,7 @@ struct Solver {
       const double t0 = nowSec();
       std::vector<int64_t> rhs(in.d.begin(), in.d.end());
       GfResult G = arcFlowGraph(in, *A.G, rhs, A.gcap, u - 1, true, "ip", std::max(0.05, std::min(o.gf_ip_time_primal, remaining())), o.gf_presolve_max);
+      confirmGip(G, A.G, rhs, A.gcap, u - 1, o.gf_ip_time_primal);
       R.t_root_ip += nowSec() - t0;
       R.t_gf_ip += G.t_ip;
       if (G.verdict == "limit" || G.verdict == "limit-inc") { ++R.fix_ip_limit; ++R.gf_ip_limit; }
@@ -1910,6 +1939,11 @@ struct Solver {
         for (const auto &b : G.bins)
           for (size_t i = 0; i < n; ++i) r[i] -= b[i];
         if (tryIncumbent(trim(G.bins, r), "graph-ip")) { ++R.gf_improvements; ++R.fix_ip_packing; }
+      }
+      if (G.verdict == "gc-infeasible") {   // confirmed by the engine's certified search
+        A.closed = true;
+        R.root_closed_by = "graph-gcheck";
+        R.root_cert = "gcheck";
       }
       if (G.verdict == "infeasible" || G.verdict == "coverage" || G.verdict == "empty") {
         A.closed = true;
@@ -2589,7 +2623,7 @@ struct Solver {
       fixRoundsRun(in, A.F, A.FS, 0, false);
       R.t_root_build += nowSec() - t0;
       A.stage = A.FS.finished ? 4 : 3;
-      if (A.FS.R.closed) { A.closed = true; R.root_closed_by = "graph-" + A.FS.R.closed_by; R.root_cert = certOfVerdict("closed-" + A.FS.R.closed_by); }
+      if (A.FS.R.closed && !mipClosureOff(certOfVerdict("closed-" + A.FS.R.closed_by))) { A.closed = true; R.root_closed_by = "graph-" + A.FS.R.closed_by; R.root_cert = certOfVerdict("closed-" + A.FS.R.closed_by); }
       return true;
     }
     if (A.stage == 3) {   // one unit of the fixing rounds (the IP is the primal side's)
@@ -2607,7 +2641,7 @@ struct Solver {
       }
       if (A.FS.finished) {
         A.stage = 4;
-        if (A.FS.R.closed) { A.closed = true; R.root_closed_by = "graph-" + A.FS.R.closed_by; R.root_cert = certOfVerdict("closed-" + A.FS.R.closed_by); }
+        if (A.FS.R.closed && !mipClosureOff(certOfVerdict("closed-" + A.FS.R.closed_by))) { A.closed = true; R.root_closed_by = "graph-" + A.FS.R.closed_by; R.root_cert = certOfVerdict("closed-" + A.FS.R.closed_by); }
         if (A.FS.R.verdict == "limit" && remaining() <= 0) A.timeout = true;
       }
       return A.FS.arcs < before && static_cast<double>(before - A.FS.arcs) >= o.fix_shrink * static_cast<double>(before);
@@ -3484,7 +3518,7 @@ struct Solver {
     std::vector<Node> kids;
     { std::lock_guard<std::mutex> lk(statMu); ++R.nodes; R.max_depth = std::max<long>(R.max_depth, nd.depth); if (nd.fsize > 0) ++R.polluted_nodes; }
     int64_t u = ub.load();
-    if (u > 0 && nd.lb >= u) { nodeRow(nd, nullptr, nd.lb, "pruned"); std::lock_guard<std::mutex> lk(statMu); ++R.pruned_nodes; ++R.cert_bound; return kids; }
+    if (u > 0 && nd.lb >= u) { if (nd.lbWrong) ++closuresWrong; nodeRow(nd, nullptr, nd.lb, "pruned"); std::lock_guard<std::mutex> lk(statMu); ++R.pruned_nodes; ++R.cert_bound; return kids; }
     Residual res = residual(nd.fixed, capDense(nd));
     if (!res.feasible) { nodeRow(nd, nullptr, nd.lb, "infeasible"); std::lock_guard<std::mutex> lk(statMu); ++R.pruned_nodes; ++R.cert_integer; return kids; }
     if (res.remaining == 0) {
@@ -3607,6 +3641,11 @@ struct Solver {
         sp.basisRows.clear();
         sp.centre.resize(n + prs.size() + cutsN.size(), 0.0);
       }
+      // (centre_fix): the centre by row identity from the parent's final duals and rows; the resizes above put the parent's
+      // first cut dual into the slot of the new branching row and shifted the cut duals by one when the parent had cut rows
+      if (o.cg.centre_fix && nd.warm) sp.centre = childCentre(n, nd.warm->duals, nd.warm->rows, nd.warm->cuts, prs, cutsN);
+      else if (o.cg.centre_fix && nd.warmc)
+        sp.centre = childCentre(n, std::vector<double>(nd.warmc->duals.begin(), nd.warmc->duals.end()), nd.warmc->rows, nd.warmc->cuts, prs, cutsN);
       const double tc = nowSec();
       cg::CgOptions co = nodeCg();
       if (sigmaN) co.graph_bits = o.sigma_bits;
@@ -3687,6 +3726,8 @@ struct Solver {
       w->cols = cr->lpCols;
       w->exch = cr->lpExch;
       w->duals = cr->duals;
+      w->rows = cr->lpRows;
+      w->cuts = cr->lpCuts;
       again.warm = w;
       again.warmc.reset();
       nodeRow(nd, cr, nd.lb, "preempted");
@@ -3720,6 +3761,7 @@ struct Solver {
       ++R.pruned_nodes;
       ++R.cert_bound;
       if (cr->lb >= u && cr->lb_capped) ++R.closures_capped;   // the certified bound came from a capped split call
+      if ((cr->lb >= u && cr->lb_wrongsign) || (cr->lb < u && nd.lbWrong)) ++closuresWrong;
       if (cr->lb >= u && cr->lb_fallback) ++R.closures_fallback;   // from the exact pass after a capped call
       return kids;
     }
@@ -3766,6 +3808,8 @@ struct Solver {
         w->bc = cr->basisCols;
         w->br = cr->basisRows;
         w->duals = cr->duals;
+        w->rows = cr->lpRows;
+        w->cuts = cr->lpCuts;
         again.warm = w;
         again.warmc.reset();
         nodeRow(nd, cr, lb, "requeued");
@@ -3825,6 +3869,7 @@ struct Solver {
         ++R.cut_node_prunes;
         if (X.cr.lb_capped) ++R.closures_capped;
         if (X.cr.lb_fallback) ++R.closures_fallback;
+        if (X.cr.lb_wrongsign) ++closuresWrong;
         ++R.pruned_nodes;
         ++(X.cert == "farkas" ? R.cert_farkas : R.cert_bound);
         return kids;
@@ -3907,6 +3952,7 @@ struct Solver {
         R.enum_root_t_ip = E.tIp;
       }
       u = ub.load();
+      if (E.closed && mipClosureOff(certOfVerdict(E.verdict))) E.closed = false;   // a HiGHS verdict is no closure
       const char *ec = E.closed ? certOfVerdict(E.verdict) : "bound";
       if (E.closed && std::string(ec) == "none") {   // a closure without a certificate is a bug
         std::fprintf(stderr, "FATAL bp %s: node %ld closed by verdict %s without a certificate\n", in.name.c_str(), nd.id, E.verdict.c_str());
@@ -4097,8 +4143,11 @@ struct Solver {
     warm->bc = cr->basisCols;
     warm->br = cr->basisRows;
     warm->duals = cr->duals;
+    warm->rows = cr->lpRows;
+    warm->cuts = cr->lpCuts;
     Node base = nd;
     base.lb = lb;
+    base.lbWrong = cr->lb > nd.lb ? cr->lb_wrongsign : nd.lbWrong;
     base.depth = nd.depth + 1;
     base.capOv = capOverrides(cr->cap, res);
     base.warm = warm;
@@ -4416,6 +4465,7 @@ struct Solver {
       const double t0 = nowSec();
       std::vector<int64_t> rhs(in.d.begin(), in.d.end());
       GfResult G = graphIp(A.G, rhs, A.gcap, T, ipTime, "root");
+      confirmGip(G, A.G, rhs, A.gcap, T, ipTime);
       R.t_root_ip += nowSec() - t0;
       R.t_gf_ip += G.t_ip;
       if (G.verdict == "limit" || G.verdict == "limit-inc" || G.verdict == "gc-limit") { ++R.fix_ip_limit; ++R.gf_ip_limit; }
@@ -4915,6 +4965,7 @@ struct Solver {
     long fixedBins = 0, resid = -1, residTypes = -1, innerNodes = -1;
     int64_t Lres = 0;               // L - the presolve's bins
     bool tailDone = false;
+    bool xcheckFail = false;        // the in-run xcheck failed (xcheck_gate: the run cannot report optimal)
     // node mode (σ = 0 tree nodes): runs, prunes (X0), nodes with fixings, fixed bins, merges, false zeros / ones, time
     long nodeRuns = 0, nodePrunes = 0, nodeFixNodes = 0, nodeFixedBins = 0, nodeX3 = 0, nodeFalse = 0, nodeCapped = 0;
     double tNodes = 0;
@@ -4974,11 +5025,12 @@ struct Solver {
     xsink->add(s);
     x23.verdict = verdict;
     const double tc = nowSec();
-    const XCheckResult C = xcheckText(xsink->text, in);
+    const XCheckResult C = o.test_xcheck_corrupt ? xcheckText(xsink->text + "bogus line (test_xcheck_corrupt)\n", in) : xcheckText(xsink->text, in);
     x23.tXcheck = nowSec() - tc;
     x23.xcheck = C.pass ? "pass" : "fail";
     x23.xcheckWhy = C.why;
     if (!C.pass) std::fprintf(stderr, "XCHECK FAIL %s: %s\n", in.name.c_str(), C.why.c_str());
+    if (!C.pass) x23.xcheckFail = true;   // with xcheck_gate the run is not certified (finish)
     if (!o.xred_log.empty()) {
       if (FILE *f = std::fopen((o.xred_log + "/xred_" + in.name + ".log").c_str(), "w")) {
         std::fwrite(xsink->text.data(), 1, xsink->text.size(), f);
@@ -6373,7 +6425,10 @@ struct Solver {
     }
     X["t_inc_s"] = f6(tInc);
     X["t_proof_s"] = status == "optimal" ? f6(R.time) : "";
-    X["uncertified_closures"] = "0";   // a closure without a certificate aborts the run
+    X["uncertified_closures"] = "0";
+    X["sign_bad_evals"] = std::to_string(signBad.load());   // (expected 0 with centre_fix = on: those bounds are discarded)
+    X["closures_wrongsign"] = std::to_string(closuresWrong.load());
+    X["centre_fix"] = o.cg.centre_fix ? "1" : "0";   // a closure without a certificate aborts the run
     {
       char b[24];
       std::snprintf(b, sizeof b, "%016llx", static_cast<unsigned long long>(nodesHash));
@@ -6545,13 +6600,22 @@ struct Solver {
     X["il_closed_by"] = t22.il_closed_by == 1 ? "primal" : t22.il_closed_by == 2 ? "tree" : "-";
   }
 
-  void finish(const std::string &status, int64_t lb) {
+  void finish(const std::string &statusIn, int64_t lbIn) {
     if (xsink && !o.xred_inner && (x23.status == "ran" || xsink->nodeBlocks)) xredTail("none", "open", {});   // (decided runs wrote theirs)
+    std::string status = statusIn;
+    int64_t lb = lbIn;
+    if (o.xcheck_gate && x23.xcheckFail && status == "optimal") {   // the tools' certificate failed the independent check
+      std::fprintf(stderr, "UNCERTIFIED %s: the xred certificate failed xcheck; status xcheck-fail\n", in.name.c_str());
+      status = "xcheck-fail";
+      const int64_t W = in.totalWeight();
+      lb = std::max<int64_t>({D.l1, D.l2, M1 > 0 ? static_cast<int64_t>((W + M1 - 1) / M1) : 0});   // the bounds without the tools' claim
+    }
     R.zg_mode = o.zg;
     R.preset_gip_used = o.gip;
     // the root closure's certificate (sites that know it set it; the bound closures here)
     if (R.root_closed && R.root_cert.empty()) {
-      const std::string v = R.root_closed_by == "graph" ? std::string(certOfVerdict(R.gf_root_verdict)) : "none";
+      std::string v = R.root_closed_by == "graph" ? std::string(certOfVerdict(R.gf_root_verdict)) : "none";
+      if (v == "mip" && o.gip_check) v = "bound";   // graphRoot then closed only by its packing meeting the root bound
       R.root_cert = v != "none" ? v : "bound";
     }
     if (status == "optimal" && !R.root_closed) R.root_cert = "tree";
@@ -6701,6 +6765,33 @@ CoverIpResult coverIp(const Instance &in, const std::vector<std::vector<int32_t>
   // HiGHS stops at a relative gap of 1e-4: below 5000 bins that is less than one bin, so "optimal" is exact
   C.verdict = st == lp::Status::Optimal && C.bins.size() < 5000 ? "optimal" : "limit-inc";
   return C;
+}
+
+
+// the Wentges centre of a node from its parent's final duals pd over the parent's rows [items n | parentRows | parentCuts]:
+// the item rows, each parent branching row at its own slot (the node's first rows are the parent's; checked by identity), each parent
+// cut at the slot of the same cut in the node's list (identity: types, multipliers, denominator); 0 for the node's new rows and cuts —
+// as strong branching does
+std::vector<double> childCentre(size_t n, const std::vector<double> &pd, const std::vector<cg::PairRow> &parentRows,
+                                const std::vector<cg::SrRow> &parentCuts, const std::vector<cg::PairRow> &rows,
+                                const std::vector<cg::SrRow> &cuts) {
+  std::vector<double> c(n + rows.size() + cuts.size(), 0.0);
+  const size_t mp = parentRows.size();
+  for (size_t i = 0; i < n && i < pd.size(); ++i) c[i] = pd[i];
+  for (size_t p = 0; p < mp && p < rows.size() && n + p < pd.size(); ++p) {
+    const cg::PairRow &a = parentRows[p], &b = rows[p];
+    if (a.i == b.i && a.j == b.j && a.k == b.k && a.sense == b.sense) c[n + p] = pd[n + p];
+  }
+  std::vector<char> used(parentCuts.size(), 0);
+  for (size_t k = 0; k < cuts.size(); ++k)
+    for (size_t j = 0; j < parentCuts.size(); ++j) {
+      const cg::SrRow &a = parentCuts[j], &b = cuts[k];
+      if (used[j] || a.S != b.S || a.u != b.u || a.q != b.q) continue;
+      used[j] = 1;
+      if (n + mp + j < pd.size()) c[n + rows.size() + k] = pd[n + mp + j];
+      break;
+    }
+  return c;
 }
 
 bool validSolution(const Instance &in, const Bins &bins) {
@@ -6908,6 +6999,9 @@ bool BpOptions::set(const std::string &k, const std::string &v) {
   if (k == "proof_gate") return num(proof_gate);
   if (k == "zg_ip_time") return num(zg_ip_time);
   if (k == "mip") { if (v == "on") { mip = true; return true; } if (v == "off") { mip = false; gf_root = false; return true; } return false; }
+  if (k == "xcheck_gate") { if (v == "on") { xcheck_gate = true; return true; } if (v == "off") { xcheck_gate = false; return true; } return false; }
+  if (k == "test_xcheck_corrupt") { if (v == "on") { test_xcheck_corrupt = true; return true; } if (v == "off") { test_xcheck_corrupt = false; return true; } return false; }
+  if (k == "gip_check") { if (v == "on") { gip_check = true; return true; } if (v == "off") { gip_check = false; return true; } return false; }
   if (k == "gf_ip_max") { if (!num(t)) return false; gf_ip_max = static_cast<long>(t); return true; }
   if (k == "gf_mem_gb") return num(gf_mem_gb);
   if (k == "gf_presolve_max") { if (!num(t)) return false; gf_presolve_max = static_cast<long>(t); return true; }

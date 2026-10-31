@@ -297,6 +297,7 @@ bool CgOptions::set(const std::string &k, const std::string &v) {
   if (k == "graph_harvest") { if (!num(t)) return false; graph_harvest = static_cast<int>(t); return true; }
   if (k == "graph_heur") return parseBool(v, graph_heur);
   if (k == "farkas") return parseBool(v, farkas);
+  if (k == "centre_fix") return parseBool(v, centre_fix);
   if (k == "test_stop_iter") { if (!num(t)) return false; test_stop_iter = static_cast<int>(t); return true; }
   if (k == "test_art_noise") { if (!num(t)) return false; test_art_noise = t; return true; }
   if (k == "farkas_rounds") { if (!num(t)) return false; farkas_rounds = static_cast<int>(t); return true; }
@@ -564,9 +565,43 @@ struct Engine {
       if (std::fabs(s * y[n + p]) > M) return false;
     return true;
   }
+  // the sign of each row's multiplier (+1: >= 0, -1: <= 0, 0: free): items >= 0 (free on the root's equality rows),
+  // pair / count rows by sense, cuts <= 0, the arc row >= 0; badSigns counts the wrong-signed components, clipSigns sets them to 0
+  int rowSign(size_t r) const {
+    if (r < n) return eqRows ? 0 : 1;
+    if (r < n + m) return pairs[r - n].sense == 'L' ? -1 : 1;
+    if (r < n + m + nc) return -1;
+    return 1;
+  }
+  long badSigns(const std::vector<double> &y) const {
+    long b = 0;
+    for (size_t r = 0; r < nr && r < y.size(); ++r) {
+      const int sg = rowSign(r);
+      if ((sg > 0 && y[r] < 0) || (sg < 0 && y[r] > 0)) ++b;
+    }
+    return b;
+  }
+  void clipSigns(std::vector<double> &y) const {
+    for (size_t r = 0; r < nr && r < y.size(); ++r) {
+      const int sg = rowSign(r);
+      if (sg > 0 && y[r] < 0) y[r] = 0;
+      else if (sg < 0 && y[r] > 0) y[r] = 0;
+    }
+  }
+  // a bound is about to be evaluated at y: false = do not use it (a wrong-signed multiplier with centre_fix on); every such
+  // evaluation is counted (with centre_fix off the bound is used, as released, and `bad` reports it)
+  bool signsOk(const std::vector<double> &y, bool &bad) {
+    bad = badSigns(y) > 0;
+    if (!bad) return true;
+    ++R.sign_bad;
+    if (o.sign_bad_total) o.sign_bad_total->fetch_add(1, std::memory_order_relaxed);
+    return !o.centre_fix;
+  }
   // Farley-type bound at the RMP duals y with nuBar(y): (y / (1 + nuBar)) is dual feasible
-  double farleyAt(const std::vector<double> &y, double nuBar) const {
+  double farleyAt(const std::vector<double> &y, double nuBar) {
     if (!(nuBar > -1) || !std::isfinite(nuBar)) return -kInf;
+    bool bad = false;
+    if (!signsOk(y, bad)) return -kInf;
     double s = 1.0 / (1.0 + nuBar);
     if (!artFeasible(y, s)) {
       if (nuBar > 0 || !artFeasible(y, 1.0)) return -kInf;
@@ -621,16 +656,20 @@ struct Engine {
 
   void lagrangianUpdate(const std::vector<double> &q, double nuBar) {
     if (!lagOk || !artFeasible(q, 1.0)) return;
+    bool bad = false;
+    if (!signsOk(q, bad)) return;
     const double bt = boundedTerm(q, 1.0), un = U * std::max(0.0, nuBar);
     const double L = rhsDot(q) + bt - un - dotErr(q, 1.0, bt) - 0x1.0p-51 * un;
     R.lb_lagr_best = std::max(R.lb_lagr_best, L);
-    if (L > R.farley) { R.farley = L; R.lb_capped = lastCapped; R.lb_fallback = lastFallback; }
+    if (L > R.farley) { R.farley = L; R.lb_capped = lastCapped; R.lb_fallback = lastFallback; R.lb_wrongsign = bad; }
     if (L > centerBound) { centerBound = L; center = q; }
   }
 
   // q / (1 + max(0, nuBar(q))) is dual feasible (scaling lemma); keep the best one (enumeration finish)
   void feasibleUpdate(const std::vector<double> &q, double nuBar) {
     if (!(nuBar > -1) || !std::isfinite(nuBar)) return;
+    bool bad = false;
+    if (!signsOk(q, bad)) return;
     const double s = 1.0 / (1.0 + std::max(0.0, nuBar));
     if (budget) {   // the full-pattern budget master (sigma = 0, equality rows): feasible over the full patterns only
       if (!eqRows) return;
@@ -831,7 +870,7 @@ struct Engine {
     if (!X.ok) return kInf;
     lagrangianUpdate(pi, X.nuBar);
     feasibleUpdate(pi, X.nuBar);
-    { const double fa = farleyAt(pi, X.nuBar); R.lb_farley_best = std::max(R.lb_farley_best, fa); R.farley = std::max(R.farley, fa); }
+    { const double fa = farleyAt(pi, X.nuBar); R.lb_farley_best = std::max(R.lb_farley_best, fa); if (fa > R.farley) { R.farley = fa; R.lb_wrongsign = false; } }
     if (std::isfinite(R.farley)) R.lb = std::max(R.lb, off + ceilLB(R.farley));
     return X.nuBar;
   }
@@ -1498,6 +1537,7 @@ struct Engine {
     // value d·pi^(s*) is logged at the root; a tree node starts from its parent's final duals
     if (node && node->centre.size() == nr) {
       center = node->centre;
+      if (o.centre_fix) clipSigns(center);   // the parent's duals at this node's row signs (e.g. the root's equality rows)
     } else if (node) {
       center = bounds::wcDual(in);
       center.resize(nr, 0.0);
@@ -1682,6 +1722,7 @@ struct Engine {
       bool stabilized = false;
       if (o.stab == "wentges-lehmer" || o.stab == "wentges-wc" || o.stab == "wentges-wm1" || o.stab == "wentges-zero") {
         for (size_t i = 0; i < nr; ++i) q[i] = alpha * center[i] + (1 - alpha) * pi[i];
+        if (o.centre_fix) clipSigns(q);   // the blended point at the row signs (a no-op when the centre's signs are right)
         stabilized = alpha > 0;
       } else if (o.stab == "entropic") {
         const double ts = nowSec();
@@ -1738,7 +1779,7 @@ struct Engine {
         const double far = farleyAt(pi, nuPi);
         if (R.lb_farley_first < 0) R.lb_farley_first = far;
         R.lb_farley_best = std::max(R.lb_farley_best, far);
-        if (far > R.farley) { R.farley = far; R.lb_capped = lastCapped; R.lb_fallback = lastFallback; }
+        if (far > R.farley) { R.farley = far; R.lb_capped = lastCapped; R.lb_fallback = lastFallback; R.lb_wrongsign = false; }
         rcFix(pi, nuPi);
       }
       if (std::isfinite(R.farley)) R.lb = std::max(R.lb, off + ceilLB(R.farley));
@@ -1889,7 +1930,7 @@ struct Engine {
             R.nu_bar = nuPi;
             lastNu = nuPi;
             lastPi = pi;
-            { const double fa = farleyAt(pi, nuPi); R.lb_farley_best = std::max(R.lb_farley_best, fa); if (fa > R.farley) { R.farley = fa; R.lb_capped = lastCapped; R.lb_fallback = lastFallback; } }
+            { const double fa = farleyAt(pi, nuPi); R.lb_farley_best = std::max(R.lb_farley_best, fa); if (fa > R.farley) { R.farley = fa; R.lb_capped = lastCapped; R.lb_fallback = lastFallback; R.lb_wrongsign = false; } }
             if (std::isfinite(R.farley)) R.lb = std::max(R.lb, off + ceilLB(R.farley));
           }
           if (decision && GPc && !prunedNow()) {   // the 52-bit pass; its columns continue CG
@@ -2050,6 +2091,8 @@ struct Engine {
     if (B->numCols() > 0 && !solvedStatus(R.status) && R.status == "timeout") {   // the LP's columns for a resumed solve
       for (size_t j = static_cast<size_t>(firstPatternLp); j < lpPool.size(); ++j) R.lpCols.push_back(lpPool[j]);
       R.duals = pi;
+      R.lpRows = pairs;
+      R.lpCuts = cuts;
     }
     if (B->numCols() > 0 && solvedStatus(R.status)) {
       const auto &x = B->primal();
@@ -2072,6 +2115,8 @@ struct Engine {
       // artificials left are not a proof (lp_infeasible is set by the Farkas test above, certified only)
       R.art_left = R.slack > 1e-6;
       R.duals = pi;
+      R.lpRows = pairs;
+      R.lpCuts = cuts;
       // final LP for the children
       for (size_t j = static_cast<size_t>(firstPatternLp); j < lpPool.size(); ++j) R.lpCols.push_back(lpPool[j]);
       for (const auto &X : exch) R.lpExch.push_back({X.i, X.S});

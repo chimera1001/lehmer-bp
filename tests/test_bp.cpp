@@ -3163,6 +3163,11 @@ static void testRcfixReentry() {
 // some item has rc > β, so the item cannot be covered) has LB <= T; the check counted it as a Farley prune and reported a violation
 // The check now counts item-test prunes apart;
 // the replay of that run to 6 000 nodes has dec_item_prunes >= 1 and no violation.
+// the replay pins centre_fix = off. Its path was found under the released Wentges centre of child nodes (the parent's duals
+// truncated to [items | rows]: every cut slot 0); with the centre built by row identity (centre_fix = on, the default) the children of
+// this column-branching tree inherit the parent's cut duals, the tree differs and no item-test prune occurs in 6 000 nodes (checked
+// 2026-10-30: off 1 prune, on 0; neither evaluates a bound at a wrong-signed multiplier). The test exercises the check's counting of
+// item-test prunes, not the centre; its correctness checks (no violation, LB <= 66 <= UB) are unchanged.
 static void testItemPruneCheck() {
   Instance in;
   std::string err;
@@ -3176,7 +3181,7 @@ static void testItemPruneCheck() {
   o.time_limit = 600;
   o.deterministic = true;
   o.threads = 1;
-  for (const char *kv : {"preset=engine-ablation", "branching=column", "node_limit=6000"}) {
+  for (const char *kv : {"preset=engine-ablation", "branching=column", "node_limit=6000", "centre_fix=off"}) {   // the released centre (above)
     const std::string s2 = kv;
     const size_t eq = s2.find('=');
     if (!o.set(s2.substr(0, eq), s2.substr(eq + 1))) FAIL("item prune check: bad option %s", kv);

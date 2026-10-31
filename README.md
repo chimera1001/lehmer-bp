@@ -39,7 +39,7 @@ they carry the label `timing` and can be skipped with `ctest -LE timing`.
 build/lbp examples/example1.txt
 ```
 ```
-lbp 1.0.0, preset default, time limit 600 s, 1 thread
+lbp 1.0.1, preset default, time limit 600 s, 1 thread
 instance  example1: 55 item types, 60 items, capacity 1000
 status    optimal
 optimum   20 bins
@@ -125,6 +125,7 @@ settings on top of `--preset engine-ablation` (docs/options.md).
 | `paper/` | the per-instance results of the paper's runs, the literature values with their sources, the reduction certificates, the expected tables |
 | `docs/` | `options.md` (every key), `kernels/` (notes on the kernels) |
 | `examples/` | three small instances with their expected output |
+| `CHANGELOG.md` | the changes between releases |
 
 ## Licence
 

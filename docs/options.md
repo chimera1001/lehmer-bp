@@ -105,7 +105,7 @@ tool was added; the rows are cumulative (an instance counts as decided once one 
 
 Generated from the sources. "default" is the member's initial value before any preset; `--preset default` changes the keys listed above.
 
-### Branch-and-price keys (194; BpOptions, include/lbp/BranchPrice.h)
+### Branch-and-price keys (197; BpOptions, include/lbp/BranchPrice.h)
 
 | key | default | values | description |
 |---|---|---|---|
@@ -217,6 +217,7 @@ Generated from the sources. "default" is the member's initial value before any p
 | `gf_time` | `60` |  | kernel time limit of one finish (all members) |
 | `gf_time_node` | `10` |  | kernel time limit of one finish (all members) |
 | `gip` | `"highs"` | highs \| gcheck | Z + the graph proof side after the root. off \| slices (the Z tree and the proof side alternate in honest slices slice0, 2 slice0, ... capped at slice_cap; every unit gets the slice deadline) \| thread (ZG2: the tree and the proof side on two threads, shared UB and G). The proof side runs only if \|G\| <= proof_gate (G = σ-graph ∩ the root dual's member, item arcs); the tree prices on G once \|G\| (all … |
+| `gip_check` | `true` | on \| off | (gip_check = on, default): no status of HiGHS is a proof (Definition 1): a graph IP's "infeasible" verdict closes only when the engine's certified search on the same graph (gcheck, GCheck.h) confirms it within the IP's time budget (certificate gcheck); its feasible cover becomes an incumbent; otherwise no closure. Every other closure whose certificate would be "mip" (the fixing rounds' IP, the … |
 | `interleave` | `false` | on \| off | I1: interleave = on: after the root phase, when the root is open with UB = LB + 1 at σ = 0, the primal engine (PPS) and the tree alternate in honest slices on a deterministic work clock (Pps.h / of the spec: the tree's CG iterations and the engine's word operations converted to model seconds), growing slice0_work, 2 slice0_work, ... capped at slice_cap_work model seconds, 50 / 50; with threads >= … |
 | `j0_csv` | `""` |  |  |
 | `j0_ip_time` | `60` |  |  |
@@ -284,8 +285,10 @@ Generated from the sources. "default" is the member's initial value before any p
 | `strong_branch` | `0` |  |  |
 | `test_il_stop` | `0` |  | tests: the interleave loop ends after this many tree slices, as when the deadline passes |
 | `test_seed_singletons` | `false` | on \| off | tests: the root CG starts from singleton columns and the start packing only |
+| `test_xcheck_corrupt` | `false` | on \| off |  |
 | `theta` | `1.0` |  | D(a) = theta log lambda_a + R_omega(a) |
 | `trivial_ub` | `false` | on \| off | tests: start from one bin per item (the portfolio's UB is ignored) |
+| `xcheck_gate` | `true` | on \| off | (xcheck_gate = on, default): the perfect-packing tools' certificate (the xred log: reductions, the search tree, the decision) must pass the independent checker (XCheck.h) for the run to report optimal: xsearch's memo identifies failed residuals by hashes only, and only xcheck compares them in full (Definition 1(iv): the chain re-verified by independent code); a failure leaves the run uncertified … |
 | `xred` | `"off"` | off \| root \| root+nodes | exchange reductions at σ = 0. xred = off (engine) \| root: after the portfolio, at a σ = 0 root (UB = L + 1, W = L M1), X0-X4 to a fixpoint (caps xred_work word operations, xred_s seconds; < 0: min(60, 10 % of the limit)), then the residual decided by the exact-cover DFS when \|R\| <= xred_kernel (no node cap), else the solver on the reduced instance (L - fixed bins of load M1; its packing expanded … |
 | `xred_dfs_nodes` | `0` |  |  |
 | `xred_dfs_s` | `-1` |  | ): the residual exact-cover DFS is capped at xred_dfs_s seconds (< 0: min(30 s, 5 % of the limit); 0: no cap, the spec's run to completion, used in E1); a capped DFS leaves the residual undecided and the solver runs on the reduced instance (it has a perfect packing iff the original has). xred_dfs_nodes > 0: a node cap as well (tests: deterministic) |
@@ -304,7 +307,7 @@ Generated from the sources. "default" is the member's initial value before any p
 | `zg` | `"off"` | off \| slices \| thread \| ip | off \| slices \| thread \| ip |
 | `zg_ip_time` | `20` |  | thread mode: the forked graph IP's limit (slices: the slice's time) |
 
-### Column-generation keys (68; CgOptions, include/lbp/ColGen.h; reached through the same --set)
+### Column-generation keys (69; CgOptions, include/lbp/ColGen.h; reached through the same --set)
 
 | key | default | values | description |
 |---|---|---|---|
@@ -316,6 +319,7 @@ Generated from the sources. "default" is the member's initial value before any p
 | `alpha0` | `0.5` |  | Wentges smoothing start |
 | `alpha_auto` | `true` | on \| off | false: alpha fixed at alpha0 (misprices still use pi) |
 | `bound_every` | `10` |  | exact pricing at the RMP duals every k iterations (bounds) |
+| `centre_fix` | `true` | on \| off | centre_fix = on (default): every dual vector at which a bound is evaluated (the RMP duals, the blended Wentges point, the centre) is clipped to its row signs (items >= 0 on >= rows, free on the root's equality rows; pair / count rows: 'L' <= 0, 'G' >= 0; cuts <= 0; the arc row >= 0) and a bound evaluated at a vector with a wrong-signed multiplier is counted (CgResult::sign_bad) and never used; … |
 | `coarse_c` | `2000` |  | c' of the coarse Gibbs seed (12) |
 | `decision_iters` | `0` |  | (safeguard v20, deterministic): the safeguard also stops after decision_iters CG iterations (0: off) |
 | `decision_stall` | `50` |  |  |
