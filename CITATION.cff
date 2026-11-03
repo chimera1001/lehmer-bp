@@ -17,9 +17,12 @@ keywords:
   - column generation
   - Lehmer transform
 identifiers:
-  - type: other
-    value: "arXiv:XXXX.XXXXX"
-    description: "The paper (arXiv identifier to be filled in)"
+  - type: doi
+    value: "10.48550/arXiv.2611.01251"
+    description: "The paper (arXiv preprint)"
+  - type: url
+    value: "https://arxiv.org/abs/2611.01251"
+    description: "The paper on arXiv"
 preferred-citation:
   type: article
   title: "Entropic Column Generation and Lehmer Branch-and-Price for Bin Packing Problem"
@@ -27,6 +30,8 @@ preferred-citation:
     - family-names: Ataei
       given-names: Masoud
       affiliation: "University of Toronto"
-  identifiers:
-    - type: other
-      value: "arXiv:XXXX.XXXXX"
+  year: 2026
+  month: 11
+  journal: "arXiv preprint arXiv:2611.01251"
+  doi: "10.48550/arXiv.2611.01251"
+  url: "https://arxiv.org/abs/2611.01251"

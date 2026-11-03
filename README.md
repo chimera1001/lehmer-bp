@@ -3,9 +3,10 @@
 Lehmer branch-and-price (LBP) is an exact solver for the one-dimensional bin packing and cutting stock problems: a branch-and-price whose
 bounds are all certified, built on the Lehmer transform of the bins, with entropic column generation and exchange reductions, blocker
 branching and backdoor peeling for the instances on which only a perfect packing can improve the incumbent. This repository holds the
-solver, an independent checker of its certificates and the scripts and data that regenerate the tables of the paper
+solver, an independent checker of its certificates and the scripts and data that regenerate the tables of the paper:
 
-> Masoud Ataei, *Entropic Column Generation and Lehmer Branch-and-Price for Bin Packing Problem*.
+> Masoud Ataei, *Entropic Column Generation and Lehmer Branch-and-Price for Bin Packing Problem*, arXiv:2611.01251 [math.OC], 2026.
+> https://arxiv.org/abs/2611.01251
 
 ## Requirements
 
